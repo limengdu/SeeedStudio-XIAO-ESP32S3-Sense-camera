@@ -9,6 +9,7 @@
 // s60sc 2022 - 2024
 
 #include "appGlobals.h"
+#include "ov5640_iq.h"
 
 static char variable[FILE_NAME_LEN]; 
 static char value[FILE_NAME_LEN];
@@ -150,6 +151,7 @@ bool updateAppStatus(const char* variable, const char* value) {
     fsizePtr = intVal;
     if (s) {
       if (s->set_framesize(s, (framesize_t)fsizePtr) != ESP_OK) res = false;
+      else ov5640_apply_high_fps(s);
       // update default FPS for this frame size
       if (playbackHandle != NULL) {
         setFPSlookup(fsizePtr);

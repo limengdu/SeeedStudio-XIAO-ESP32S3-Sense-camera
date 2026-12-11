@@ -6,6 +6,7 @@
 #define CAMERA_MODEL_XIAO_ESP32S3 // Has PSRAM
 
 #include "camera_pins.h"
+#include "ov5640_iq.h"
 
 unsigned long lastCaptureTime = 0; // Last shooting time
 int imageCount = 1;                // File Counter
@@ -118,6 +119,9 @@ void setup() {
       s->set_reg(s, 0x302C, 0xC0, 0x00);
     }
   }
+
+  // --- OV5640 IQ & Adaptive High-FPS (skips OV2640/OV3660) ---
+  ov5640_apply_iq(esp_camera_sensor_get());
 
   // Initialize SD card
   if(!SD.begin(21)){
