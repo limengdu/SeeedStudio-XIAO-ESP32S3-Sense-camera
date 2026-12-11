@@ -14,6 +14,7 @@
 #include "esp_http_server.h"
 #include "esp_timer.h"
 #include "esp_camera.h"
+#include "ov5640_iq.h"
 #include "img_converters.h"
 #include "fb_gfx.h"
 #include "esp32-hal-ledc.h"
@@ -786,6 +787,9 @@ static esp_err_t cmd_handler(httpd_req_t *req) {
   if (!strcmp(variable, "framesize")) {
     if (s->pixformat == PIXFORMAT_JPEG) {
       res = s->set_framesize(s, (framesize_t)val);
+      if (res == 0) {
+        ov5640_apply_high_fps(s);
+      }
     }
   } else if (!strcmp(variable, "quality")) {
     res = s->set_quality(s, val);

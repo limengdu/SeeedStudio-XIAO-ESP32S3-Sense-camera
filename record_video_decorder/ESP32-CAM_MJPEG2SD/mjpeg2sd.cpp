@@ -7,29 +7,8 @@
 */
 
 #include "appGlobals.h"
-#include "ESP32_OV5640_AF.h"   // OV5640 auto-focus library (OV5640 only)
+#include "ov5640_iq.h"
 
-// --- OV5640 AF (OV5640 only; fixed-focus modules are skipped) ---
-OV5640 ov5640 = OV5640();
-#define OV5640_AF_FOCUS_FRAMESIZE FRAMESIZE_SXGA  // AF needs >=1280x1024 to evaluate focus
-#define OV5640_FOCUS_TIMEOUT_MS 8000
-
-// Wait for OV5640 continuous AF to settle (FW_STATUS == 0x10 FOCUSED)
-bool waitForOv5640Focus() {
-  const uint32_t started = millis();
-  uint8_t status = 0;
-  while (millis() - started < OV5640_FOCUS_TIMEOUT_MS) {
-    status = ov5640.getFWStatus();
-    if (status == 0x10) {
-      Serial.printf("OV5640 focus settled: FW_STATUS=0x%02X\n", status);
-      return true;
-    }
-    delay(100);
-  }
-  Serial.printf("WARN: OV5640 focus not settled within %u ms; last FW_STATUS=0x%02X\n",
-                OV5640_FOCUS_TIMEOUT_MS, status);
-  return false;
-}
 
 // user parameters set from web
 bool useMotion  = false; // whether to use camera for motion detection (with motionDetect.cpp)
@@ -698,6 +677,7 @@ static void startSDtasks() {
   // set initial camera framesize and FPS from configs
   sensor_t * s = esp_camera_sensor_get();
   s->set_framesize(s, (framesize_t)fsizePtr);
+  ov5640_apply_high_fps(s);
   setFPS(FPS); 
   debugMemory("startSDtasks");
 }
@@ -846,25 +826,6 @@ bool prepCam() {
         s->set_reg(s, 0x302C, 0xC0, 0x00);
       }
     }
-    // --- OV5640 auto-focus init (OV5640 only; fixed-focus modules skipped) ---
-    // Switch to SXGA for AF; the later set_framesize(configured) restores the recording framesize.
-    {
-      sensor_t * s = esp_camera_sensor_get();
-      if (s && s->id.PID == OV5640_PID) {
-        Serial.println("OV5640 detected, initializing auto-focus...");
-        if (s->set_framesize(s, OV5640_AF_FOCUS_FRAMESIZE) != 0) {
-          Serial.println("WARN: cannot set SXGA for AF focus, video may be out of focus");
-        } else if (!ov5640.start(s)) {
-          Serial.println("WARN: OV5640 CHIPID check failed, AF skipped");
-        } else {
-          int r1 = ov5640.focusInit();
-          int r2 = (r1 == 0) ? ov5640.autoFocusMode() : -1;
-          Serial.printf("  focusInit=%d autoFocusMode=%d\n", r1, r2);
-          if (r1 == 0 && r2 == 0) waitForOv5640Focus();
-          else Serial.println("ERROR: OV5640 AF setup failed");
-        }
-      }
-    }
     sensor_t * s = esp_camera_sensor_get();
     switch (s->id.PID) {
       case (OV2640_PID):
@@ -886,6 +847,8 @@ bool prepCam() {
     char fsizePtr[4];
     if (retrieveConfigVal("framesize", fsizePtr)) s->set_framesize(s, (framesize_t)(atoi(fsizePtr)));
     else s->set_framesize(s, FRAMESIZE_SVGA);
+    // --- OV5640 IQ & Adaptive High-FPS (skips OV2640/OV3660) ---
+    ov5640_apply_iq(s);
 
     // model specific corrections
     if (s->id.PID == OV3660_PID) {

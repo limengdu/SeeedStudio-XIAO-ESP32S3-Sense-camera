@@ -41,6 +41,7 @@
 //#define SD_CS_PIN D2 // XIAO Round Display SD Card Reader
 
 #include "camera_pins.h"
+#include "ov5640_iq.h"
 
 // Width and height of round display
 const int camera_width = 240;
@@ -134,6 +135,9 @@ void setup() {
       s->set_reg(s, 0x302C, 0xC0, 0x00);
     }
   }
+
+  // --- OV5640 IQ & Adaptive High-FPS (skips OV2640/OV3660) ---
+  ov5640_apply_iq(esp_camera_sensor_get());
 
   // Display initialization
   tft.init();

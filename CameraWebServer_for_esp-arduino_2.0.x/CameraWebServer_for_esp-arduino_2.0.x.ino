@@ -1,5 +1,4 @@
 #include "esp_camera.h"
-#include "ESP32_OV5640_AF.h"   // OV5640 auto-focus library (OV5640 only)
 #include <WiFi.h>
 
 //
@@ -16,6 +15,7 @@
 // ===================
 #define CAMERA_MODEL_XIAO_ESP32S3 // Has PSRAM
 #include "camera_pins.h"
+#include "ov5640_iq.h"
 
 // ===========================
 // Enter your WiFi credentials
@@ -25,22 +25,6 @@ const char *password = "**********";
 
 void startCameraServer();
 void setupLedFlash(int pin);
-
-// --- OV5640 AF (OV5640 only; fixed-focus modules like OV3660/NT99141 are skipped) ---
-OV5640 ov5640 = OV5640();
-#define OV5640_AF_FOCUS_FRAMESIZE FRAMESIZE_SXGA  // AF needs >=1280x1024 to evaluate focus
-#define OV5640_FOCUS_TIMEOUT_MS 8000
-bool waitForOv5640Focus() {
-  const uint32_t started = millis();
-  uint8_t status = 0;
-  while (millis() - started < OV5640_FOCUS_TIMEOUT_MS) {
-    status = ov5640.getFWStatus();
-    if (status == 0x10) { Serial.printf("OV5640 focus settled: FW_STATUS=0x%02X\n", status); return true; }
-    delay(100);
-  }
-  Serial.printf("WARN: OV5640 focus not settled; last FW_STATUS=0x%02X\n", status);
-  return false;
-}
 
 void setup() {
   Serial.begin(115200);
@@ -79,6 +63,7 @@ void setup() {
   //                      for larger pre-allocated frame buffer.
   if (config.pixel_format == PIXFORMAT_JPEG) {
     if (psramFound()) {
+      config.frame_size = FRAMESIZE_QSXGA;  // 5MP PSRAM buffer for OV5640 (auto-clamped on OV2640/OV3660)
       config.jpeg_quality = 10;
       config.fb_count = 2;
       config.grab_mode = CAMERA_GRAB_LATEST;
@@ -109,7 +94,7 @@ void setup() {
 
   // --- OV5640 Heat Optimization ---
   // 0x302C bit[7:6]: 11=4x (default, hotter) -> 00=1x (weakest, coolest)
-  // Own scope; does not affect later AF / set_framesize / set_vflip. OV2640 has no such register and is skipped.
+  // Own scope; does not affect later set_framesize / set_vflip. OV2640 has no such register and is skipped.
   {
     sensor_t * s = esp_camera_sensor_get();
     if (s && s->id.PID == OV5640_PID) {
@@ -118,20 +103,6 @@ void setup() {
   }
 
   sensor_t *s = esp_camera_sensor_get();
-  // --- OV5640 auto-focus init (OV5640 only; fixed-focus modules skipped) ---
-  if (s && s->id.PID == OV5640_PID) {
-    Serial.println("OV5640 detected, initializing auto-focus...");
-    if (s->set_framesize(s, OV5640_AF_FOCUS_FRAMESIZE) == 0 && ov5640.start(s)) {
-      int r1 = ov5640.focusInit();
-      int r2 = (r1 == 0) ? ov5640.autoFocusMode() : -1;
-      Serial.printf("  focusInit=%d autoFocusMode=%d\n", r1, r2);
-      if (r1 == 0 && r2 == 0) waitForOv5640Focus();
-      s->set_framesize(s, config.frame_size);  // restore
-    } else {
-      Serial.println("WARN: OV5640 AF setup failed, skipped");
-      s->set_framesize(s, config.frame_size);
-    }
-  }
   // initial sensors are flipped vertically and colors are a bit saturated
   if (s->id.PID == OV3660_PID) {
     s->set_vflip(s, 1);        // flip it back
@@ -142,6 +113,8 @@ void setup() {
   if (config.pixel_format == PIXFORMAT_JPEG) {
     s->set_framesize(s, FRAMESIZE_QVGA);
   }
+  // --- OV5640 IQ & Adaptive High-FPS (skips OV2640/OV3660) ---
+  ov5640_apply_iq(s);
 
 #if defined(CAMERA_MODEL_M5STACK_WIDE) || defined(CAMERA_MODEL_M5STACK_ESP32CAM)
   s->set_vflip(s, 1);
