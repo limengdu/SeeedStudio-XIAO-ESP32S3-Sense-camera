@@ -165,6 +165,19 @@ Note: the AF firmware evaluates contrast using the sensor's full internal readou
 
 Fixed-focus modules have no AF hardware and are unaffected whether or not the library is installed.
 
+### Part 0.1: OV5640 IQ, Adaptive High-FPS & Heat Optimization (`ov5640_iq.h`)
+
+Each example directory includes `ov5640_iq.h` alongside `camera_pins.h` and calls `ov5640_apply_iq(s)` after `esp_camera_init(&config)` (and `ov5640_apply_high_fps(s)` after runtime `set_framesize()` in web-server examples). It delivers:
+
+- **FAE-tuned OV5640 ISP IQ (122 registers)**: AWB, LENC, CIP (denoise/sharpness), and Gamma — eliminating the global pink/magenta cast and corner vignetting under indoor lighting with zero soft reset.
+- **Adaptive SCLK & LENC across all JPEG resolutions** (from a single 20 MHz XCLK, in-spec PLL VCO `700–800 MHz`, `0x460B=0x35` full-rate fix, compact 720p `VTS=744`, and automatic 50/60 Hz anti-banding):
+  - Full-array landscape (`1280×1024` ~ `2560×1920`, **70 MHz**, LENC ON): `1280×1024` **13.3 fps**, `1600×1200 / 2048×1536 / 2560×1920` **12.5 fps** (stock: 4.5 fps), `1920×1080 / 2560×1440` **16.5 fps** (stock: 5.9 fps).
+  - Binning modes (`96×96` ~ `1280×720`, **40 MHz**, LENC ON, zero center-redness): `240×240 ~ 800×600` **19.7 fps**, `1024×768` **15.4 fps**, `1280×720` **28.4 fps**.
+  - Portrait 9:16 (`720×1280 / 864×1536 / 1088×1920`, **40 MHz**, LENC OFF): **10.8 fps** (zero color cast).
+  - `PIXFORMAT_RGB565` (round display) automatically keeps safe driver clocks.
+- **Heat optimization preserved**: keeps the explicit `0x302C` 1x IO drive block in each sketch and idempotently reinforces it inside `ov5640_iq.h`.
+- **Safe & configurable**: skips OV2640/OV3660 via `s->id.PID == OV5640_PID`, preserves Web UI sliders (`0x5580=0x06`), and exposes compile-time toggles (`OV5640_ENABLE_IQ`, `OV5640_ENABLE_HIGH_FPS`, `OV5640_ENABLE_HEAT_OPT`).
+
 ### Part I: esp_camera.h
 
 1. Configuration structure for camera initialization.
